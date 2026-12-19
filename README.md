@@ -1,4 +1,6 @@
-# GymLog
+# Gymbalaia
+
+Früher «GymLog». Interne Namen (Speicher-Schlüssel `gymlog.v1`, Repository `gym-tracker`) bleiben bewusst gleich, weil die Daten daran hängen.
 
 Private Web-App (PWA) zum Tracken von Gym-Trainings. Läuft offline auf dem Handy, Daten liegen lokal im Browser.
 
@@ -6,7 +8,7 @@ Private Web-App (PWA) zum Tracken von Gym-Trainings. Läuft offline auf dem Hand
 
 | Was | Ort |
 |---|---|
-| Arbeitskopie (Quelle) | `C:\Users\manue\Projekte\gym-tracker` |
+| Arbeitskopien (Quelle) | `C:\Users\manue\Projekte\gym-tracker` und `C:\Users\MYI-IDP5\Projekte\gym-tracker`, vor dem Arbeiten immer `git pull` |
 | GitHub-Repository (massgebliche Version) | https://github.com/mo-1818/gym-tracker |
 | App online (GitHub Pages) | https://mo-1818.github.io/gym-tracker/ |
 | Projektdoku und Zweitkopie | Ordner «Gym Tracker» im privaten Google-Konto (`GymLog_Projektinfo.md`, `01_App`, `02_Backups`, `03_Ideen`) |
@@ -27,4 +29,5 @@ Private Web-App (PWA) zum Tracken von Gym-Trainings. Läuft offline auf dem Hand
 ## Stand
 
 - 05.12.2026: Version 1 (Training frei erfassen, eigene Übungen mit Einstellungen, Checkliste Muskelpartien, Fortschritt, Backup, Ideen, Training nachträglich bearbeiten)
-- Geplant: Synchronisierung mit Google Sheet (nach zwei Wochen Testbetrieb)
+- 19.12.2026: Version 2, Name Gymbalaia. Gewicht total oder pro Seite, Übungen links/rechts einzeln (`reps` = links, `repsR` = rechts), Pausentimer 90 s mit Benachrichtigung (Versuch), Sätze pro Muskelpartie (Grafik und Checkliste, Tage einstellbar), Ideen bearbeiten, Knopf «Zurück zur Übersicht»
+- Geplant: Synchronisierung mit Google Sheet

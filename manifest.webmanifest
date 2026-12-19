@@ -1,6 +1,6 @@
 {
-  "name": "GymLog",
-  "short_name": "GymLog",
+  "name": "Gymbalaia",
+  "short_name": "Gymbalaia",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

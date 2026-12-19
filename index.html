@@ -6,7 +6,7 @@
 <meta name="theme-color" content="#0f1115">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icon-192.png">
-<title>GymLog</title>
+<title>Gymbalaia</title>
 <style>
 :root{--bg:#0f1115;--card:#1a1d24;--card2:#232731;--line:#2e3340;--text:#eef0f4;--muted:#8b93a5;--acc:#5eead4;--accd:#134e4a;--warn:#f87171}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -69,6 +69,15 @@ svg.chart text{fill:#8b93a5;font-size:10px;font-family:inherit}
 .dlg{background:var(--card);border-radius:16px;padding:20px;max-width:360px;width:100%;font-size:17px}
 .dlg .row{margin-top:20px;justify-content:flex-end}
 .btn.dangerfill{background:#dc2626;color:#fff}
+.rest{margin-top:12px}
+.rest.over .timer{color:var(--acc)}
+.chip .n{display:inline-block;min-width:22px;margin-left:8px;padding:0 6px;border-radius:999px;background:var(--card2);color:var(--text);font-weight:700;text-align:center}
+.chip.done .n{background:rgba(0,0,0,.3);color:var(--acc)}
+.mbar{display:flex;align-items:center;gap:10px;padding:5px 0;font-size:14px}
+.mbar span{width:76px;flex:none}
+.mbar .bar{flex:1;height:14px;background:var(--card2);border-radius:7px;overflow:hidden}
+.mbar .bar i{display:block;height:100%;background:var(--acc);border-radius:7px}
+.mbar b{width:28px;text-align:right;flex:none}
 </style>
 </head>
 <body>
@@ -86,6 +95,11 @@ svg.chart text{fill:#8b93a5;font-size:10px;font-family:inherit}
 const MUSCLES=['Brust','Rücken','Schultern','Beine','Arme','Core'];
 const KEY='gymlog.v1';
 const IDLE_CLOSE=4*3600e3; // Training schliesst automatisch nach 4 h ohne Aktivität
+const REST=90e3; // Pausentimer nach jedem Satz
+// Einstellungen dieses Geräts (nicht Teil der Trainingsdaten, nicht im Backup)
+const PREF='gymlog.prefs';
+const prefs=Object.assign({days:7,restEnd:null},(()=>{try{return JSON.parse(localStorage.getItem(PREF))||{}}catch(e){return{}}})());
+const savePrefs=()=>localStorage.setItem(PREF,JSON.stringify(prefs));
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid=()=>(window.crypto&&crypto.randomUUID)?crypto.randomUUID():Date.now().toString(36)+Math.random().toString(36).slice(2,10);
@@ -101,7 +115,14 @@ function weekStart(d){const x=new Date(d);x.setHours(0,0,0,0);x.setDate(x.getDat
 
 /* ---------- Daten ---------- */
 let db=load();
-function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.version===1){d.notes=d.notes||[];return d}}catch(e){}return{version:1,exercises:[],workouts:[],sets:[],notes:[],activeWorkoutId:null}}
+function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.version===1){d.notes=d.notes||[];migrate(d);return d}}catch(e){}return{version:1,exercises:[],workouts:[],sets:[],notes:[],activeWorkoutId:null}}
+// Einmalig: Gewichtsangabe und einseitige Übungen aus bisherigen Notizen übernehmen (nur wo noch nicht gesetzt)
+function migrate(d){
+  d.exercises.forEach(e=>{
+    if(e.weightMode===undefined&&/(pro|je)\s*(seite|hand)/i.test(e.setting||'')){e.weightMode='side';e.updatedAt=nowIso()}
+    if(e.unilateral===undefined&&/einhändig|einarmig|einbeinig|einseitig/i.test(e.name)){e.unilateral=true;e.updatedAt=nowIso()}
+  });
+}
 function save(){localStorage.setItem(KEY,JSON.stringify(db))}
 const alive=a=>a.filter(x=>!x.deleted);
 const exercises=()=>alive(db.exercises).sort((a,b)=>a.name.localeCompare(b.name,'de'));
@@ -109,6 +130,29 @@ const exById=id=>db.exercises.find(e=>e.id===id);
 const workouts=()=>alive(db.workouts).sort((a,b)=>b.start.localeCompare(a.start));
 const setsOf=(wid,eid)=>alive(db.sets).filter(s=>s.workoutId===wid&&(!eid||s.exerciseId===eid)).sort((a,b)=>a.createdAt.localeCompare(b.createdAt));
 const musclesOf=sets=>new Set(sets.flatMap(s=>(exById(s.exerciseId)||{}).muscles||[]));
+// Sätze pro Muskelpartie in den letzten n Tagen (heute mitgezählt); trainiert eine Übung mehrere Partien, zählt der Satz bei jeder
+function muscleCounts(n){
+  const since=new Date();since.setHours(0,0,0,0);since.setDate(since.getDate()-(n-1));
+  const ok=new Set(alive(db.workouts).filter(w=>new Date(w.start)>=since).map(w=>w.id));
+  const c=Object.fromEntries(MUSCLES.map(m=>[m,0]));
+  alive(db.sets).filter(s=>ok.has(s.workoutId)).forEach(s=>((exById(s.exerciseId)||{}).muscles||[]).forEach(m=>{if(m in c)c[m]++}));
+  return c;
+}
+// Pausentimer: rechnet mit der Endzeit, läuft also richtig weiter, auch wenn die App kurz zu war
+function restLeft(){if(!prefs.restEnd)return null;const l=prefs.restEnd-Date.now();if(l<-30*60e3){prefs.restEnd=null;savePrefs();return null}return Math.max(0,l)}
+const mmss=ms=>{const s=Math.ceil(ms/1000);return `${Math.floor(s/60)}:${pad(s%60)}`};
+const canNotify=()=>'Notification' in window&&'serviceWorker' in navigator;
+function restHtml(){const l=restLeft();if(l===null)return '';
+  const ask=canNotify()&&Notification.permission==='default'&&!prefs.notifyAsked?`<button class="btn ghost" data-a="notifyOn" style="width:100%;margin-top:10px;font-size:14px">🔔 Bei Pausenende benachrichtigen, wenn ich in einer anderen App bin</button>`:'';
+  return `<div class="card rest ${l?'':'over'}"><div class="row"><div class="grow"><div class="muted">${l?'Pause':'Pause vorbei'}</div><div class="timer rest-t">${mmss(l)}</div></div><button class="icon-btn" data-a="restStop" aria-label="Timer ausblenden">×</button></div>${ask}</div>`}
+// Benachrichtigung bei Pausenende (Versuch): klappt nur, solange Android die App im Hintergrund nicht anhält
+let restNt;
+function scheduleRestNotify(){
+  clearTimeout(restNt);const l=restLeft();
+  if(!l||!canNotify()||Notification.permission!=='granted')return;
+  restNt=setTimeout(async()=>{if(document.visibilityState==='visible')return;try{const r=await navigator.serviceWorker.ready;await r.showNotification('Pause vorbei',{body:'Zeit für den nächsten Satz',tag:'rest',renotify:true,icon:'icon-192.png'})}catch(e){}},l);
+}
+function clearRestNotify(){clearTimeout(restNt);if(canNotify())navigator.serviceWorker.ready.then(r=>r.getNotifications({tag:'rest'})).then(ns=>ns.forEach(n=>n.close())).catch(()=>{})}
 
 function activeWorkout(){
   const w=db.workouts.find(w=>w.id===db.activeWorkoutId&&!w.deleted&&!w.end);
@@ -124,15 +168,20 @@ function closeWorkout(w,auto){
   if(!s.length)w.deleted=true;
   else w.end=auto?s[s.length-1].createdAt:nowIso();
   w.updatedAt=nowIso();db.activeWorkoutId=null;save();
+  prefs.restEnd=null;savePrefs();clearRestNotify();
 }
 function lastSession(eid,excludeWid){
   for(const w of workouts()){if(w.id===excludeWid)continue;const s=setsOf(w.id,eid);if(s.length)return{w,s}}
   return null;
 }
 const historyOf=eid=>workouts().map(w=>({w,s:setsOf(w.id,eid)})).filter(x=>x.s.length);
+// Satz-Angaben: Gewicht pro Seite (Satz-Feld perSide, sonst Einstellung der Übung), einseitig mit reps = links, repsR = rechts
+const perSide=x=>x.perSide!==undefined?x.perSide:((exById(x.exerciseId)||{}).weightMode==='side');
+const kgStr=x=>`${fmtN(x.weight)} kg${perSide(x)?' pro Seite':''}`;
+const repStr=x=>x.repsR==null?`${x.reps}`:x.reps===x.repsR?`${x.reps} je Seite`:`${x.reps} L / ${x.repsR} R`;
 function summary(s){
-  const g=[];s.forEach(x=>{const l=g[g.length-1];if(l&&l.w===x.weight&&l.r===x.reps)l.n++;else g.push({w:x.weight,r:x.reps,n:1})});
-  return g.map(x=>`${x.n}×${x.r}${x.w?` à ${fmtN(x.w)} kg`:''}`).join(' · ');
+  const g=[];s.forEach(x=>{const r=repStr(x),l=g[g.length-1];if(l&&l.w===x.weight&&l.r===r)l.n++;else g.push({w:x.weight,r,n:1,x})});
+  return g.map(y=>`${y.n}×${y.r}${y.w?` à ${kgStr(y.x)}`:''}`).join(' · ');
 }
 
 /* ---------- Zustand und Navigation ---------- */
@@ -182,9 +231,12 @@ function viewTrain(){
   }
   const s=setsOf(w.id),ms=musclesOf(s),open=MUSCLES.filter(m=>!ms.has(m));
   const ids=[...new Set(s.map(y=>y.exerciseId))];
+  const cnt=muscleCounts(prefs.days);
   return `<div class="row" style="margin-top:6px"><div class="grow" data-a="wk" data-id="${w.id}" style="cursor:pointer"><div class="muted">Training läuft seit ✎</div><div class="timer" id="timer">${durStr(w.start)}</div></div><button class="btn ghost" data-a="finish">Beenden</button></div>
+  ${restHtml()}
   <h3>Muskelpartien · ${open.length?`noch ${open.length} offen`:'alle erledigt ✓'}</h3>
-  <div class="chips">${MUSCLES.map(m=>`<button class="chip ${ms.has(m)?'done':''}" data-a="muscle" data-m="${m}">${ms.has(m)?'✓ ':''}${m}</button>`).join('')}</div>
+  <div class="chips">${MUSCLES.map(m=>`<button class="chip ${ms.has(m)?'done':''}" data-a="muscle" data-m="${m}">${ms.has(m)?'✓ ':''}${m}<span class="n">${cnt[m]}</span></button>`).join('')}</div>
+  <div class="muted" style="margin-top:8px;font-size:13px">Zahl = Sätze der letzten ${prefs.days} ${prefs.days===1?'Tag':'Tage'} · einstellbar unter Fortschritt</div>
   <h3>Übung hinzufügen</h3>
   <input id="q" placeholder="Übung suchen oder neu anlegen" value="${esc(st.q)}" autocomplete="off">
   <div id="results" style="margin-top:8px"></div>
@@ -229,11 +281,12 @@ function viewStats(){
     const best=all.sort((a,b)=>useW?(b.weight-a.weight||b.reps-a.reps):(b.reps-a.reps))[0];
     exPart=`<select id="statEx">${withHist.map(x=>`<option value="${x.e.id}" ${x.e.id===st.statEx?'selected':''}>${esc(x.e.name)}</option>`).join('')}</select>
     <div class="card" style="margin-top:10px"><div class="muted" style="margin-bottom:6px">${useW?'Höchstes Gewicht pro Training (kg)':'Meiste Wiederholungen pro Training'}</div>${lineChart(pts)}
-    <div class="sets" style="margin-top:8px">Bestwert: <b style="color:var(--text)">${useW?fmtN(best.weight)+' kg × '+best.reps:best.reps+' Wdh.'}</b> am ${fmtDate(best.date)}${pts.length>1?` · Start ${fmtN(pts[0].v)}, zuletzt ${fmtN(pts[pts.length-1].v)}`:''}</div></div>`;
+    <div class="sets" style="margin-top:8px">Bestwert: <b style="color:var(--text)">${useW?kgStr(best)+' × '+repStr(best):repStr(best)+' Wdh.'}</b> am ${fmtDate(best.date)}${pts.length>1?` · Start ${fmtN(pts[0].v)}, zuletzt ${fmtN(pts[pts.length-1].v)}`:''}</div></div>`;
   }
   return `<h1>Fortschritt</h1>
   <div class="kpis"><div class="kpi"><b>${weeks[11].n}</b><span>diese Woche</span></div><div class="kpi"><b>${avg.toFixed(1)}</b><span>Ø pro Woche</span></div><div class="kpi"><b>${ws.length}</b><span>Trainings total</span></div></div>
   <h3>Trainings pro Woche</h3><div class="card">${barChart(weeks)}</div>
+  <h3>Sätze pro Muskelpartie</h3><div class="card">${muscleBars()}</div>
   <h3>Steigerung pro Übung</h3>${exPart}
   <h3>Daten</h3>
   <div class="card"><div class="muted" id="persist">Daten liegen auf diesem Handy.</div>
@@ -243,7 +296,7 @@ function viewStats(){
 }
 function viewNotes(){
   const n=alive(db.notes).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)),open=n.filter(x=>!x.done),done=n.filter(x=>x.done);
-  const item=x=>`<div class="card row" style="align-items:flex-start"><div class="grow"><div class="muted" style="font-size:12px">${fmtDate(x.createdAt)}</div><div class="${x.done?'note-done':''}" style="white-space:pre-wrap">${esc(x.text)}</div></div><button class="icon-btn del" data-a="toggleNote" data-id="${x.id}" aria-label="${x.done?'Wieder öffnen':'Erledigt'}">${x.done?'↺':'✓'}</button><button class="icon-btn del" data-a="delNote" data-id="${x.id}" aria-label="Löschen">×</button></div>`;
+  const item=x=>`<div class="card row" style="align-items:flex-start"><div class="grow"><div class="muted" style="font-size:12px">${fmtDate(x.createdAt)}</div><div class="${x.done?'note-done':''}" style="white-space:pre-wrap">${esc(x.text)}</div></div><button class="icon-btn del" data-a="editNote" data-id="${x.id}" aria-label="Bearbeiten">✎</button><button class="icon-btn del" data-a="toggleNote" data-id="${x.id}" aria-label="${x.done?'Wieder öffnen':'Erledigt'}">${x.done?'↺':'✓'}</button><button class="icon-btn del" data-a="delNote" data-id="${x.id}" aria-label="Löschen">×</button></div>`;
   return `<h1>Ideen für die App</h1>
   <textarea id="note-new" placeholder="Was fehlt oder stört? z. B. «Pausentimer zwischen den Sätzen»"></textarea>
   <button class="btn primary big" data-a="addNote" style="margin-top:10px">Notiz speichern</button>
@@ -255,6 +308,12 @@ function barChart(weeks){
   const W=320,H=150,pb=20,pt=16,bw=W/weeks.length,max=Math.max(3,...weeks.map(w=>w.n));
   return `<svg class="chart" viewBox="0 0 ${W} ${H}" width="100%">${weeks.map((w,i)=>{const h=(H-pb-pt)*w.n/max,x=i*bw+4,y=H-pb-h,c=x+(bw-8)/2,last=i===weeks.length-1;
     return `<rect x="${x}" y="${y}" width="${bw-8}" height="${Math.max(h,2)}" rx="4" style="fill:${last?'#5eead4':'#3b4252'}"/>${w.n?`<text x="${c}" y="${y-4}" text-anchor="middle" style="fill:#eef0f4">${w.n}</text>`:''}${i%3===0||last?`<text x="${c}" y="${H-5}" text-anchor="middle">${last?'jetzt':dm(new Date(w.start))}</text>`:''}`}).join('')}</svg>`;
+}
+function muscleBars(){
+  const c=muscleCounts(prefs.days),max=Math.max(1,...Object.values(c)),tot=Object.values(c).reduce((a,b)=>a+b,0);
+  return `<div class="row" style="justify-content:space-between;margin-bottom:8px"><span class="muted">Letzte</span><div class="row" style="gap:6px;flex:none"><button class="icon-btn" data-a="days" data-s="-1" aria-label="Ein Tag weniger">−</button><b style="min-width:64px;text-align:center">${prefs.days} ${prefs.days===1?'Tag':'Tage'}</b><button class="icon-btn" data-a="days" data-s="1" aria-label="Ein Tag mehr">+</button></div></div>
+  ${MUSCLES.map(m=>`<div class="mbar"><span>${m}</span><div class="bar"><i style="width:${Math.round(100*c[m]/max)}%"></i></div><b>${c[m]}</b></div>`).join('')}
+  <div class="muted" style="margin-top:6px">${tot?'Übungen mit mehreren Partien zählen bei jeder.':'In diesem Zeitraum noch keine Sätze.'}</div>`;
 }
 function lineChart(p){
   if(p.length<2)return '<div class="muted">Ab dem zweiten Training siehst du hier eine Kurve.</div>';
@@ -275,7 +334,7 @@ function updatePersist(){
 /* ---------- Detailansichten ---------- */
 const head=(title,editId)=>`<div class="sheet-head"><button class="icon-btn" data-a="back" aria-label="Zurück">←</button><div class="title">${esc(title)}</div>${editId?`<button class="icon-btn" data-a="editEx" data-id="${editId}" aria-label="Bearbeiten">✎</button>`:''}</div>`;
 const tinyMuscles=ms=>`<div class="chips" style="gap:4px">${ms.map(m=>`<span class="chip tiny done">${m}</span>`).join('')}</div>`;
-const setRows=(s,del)=>s.map((x,i)=>`<div class="set-row"><span class="set-no">${i+1}</span><span class="grow">${x.weight?`<b>${fmtN(x.weight)}</b> kg × `:''}<b>${x.reps}</b>${x.weight?'':' Wdh.'}</span>${del?`<button class="icon-btn del" data-a="delSet" data-id="${x.id}" aria-label="Satz löschen">×</button>`:''}</div>`).join('');
+const setRows=(s,del)=>s.map((x,i)=>`<div class="set-row"><span class="set-no">${i+1}</span><span class="grow">${x.weight?`<b>${fmtN(x.weight)}</b> kg${perSide(x)?' pro Seite':''} × `:''}<b>${repStr(x)}</b>${x.weight?'':' Wdh.'}</span>${del?`<button class="icon-btn del" data-a="delSet" data-id="${x.id}" aria-label="Satz löschen">×</button>`:''}</div>`).join('');
 const videoLink=e=>e.video?`<a href="${esc(e.video)}" target="_blank" rel="noopener" style="display:inline-block;margin-top:12px">Anleitung ansehen ↗</a>`:'';
 const stepper=(id,label,val,step)=>`<label>${label}</label><div class="stepper"><button class="btn" data-a="step" data-f="${id}" data-s="-${step}">−</button><input id="${id}" type="number" inputmode="decimal" step="any" min="0" value="${val}"><button class="btn" data-a="step" data-f="${id}" data-s="${step}">+</button></div>`;
 
@@ -283,21 +342,27 @@ function sheetHtml(t){
   if(t.type==='log'){
     const e=exById(t.id),w=activeWorkout(),today=w?setsOf(w.id,e.id):[],last=lastSession(e.id,w&&w.id);
     const pre=(last&&last.s[today.length])||today[today.length-1]||(last&&last.s[last.s.length-1])||{weight:'',reps:''};
+    const side=e.weightMode==='side';
+    const reps=e.unilateral?stepper('f-r','Wiederholungen links',pre.reps,1)+stepper('f-rr','Wiederholungen rechts',pre.repsR!=null?pre.repsR:pre.reps,1):stepper('f-r','Wiederholungen',pre.reps,1);
     return head(e.name,e.id)+tinyMuscles(e.muscles)+
     `<label>Einstellung an der Maschine</label><textarea id="setting" placeholder="z. B. Sitz Stufe 4, Lehne 2">${esc(e.setting)}</textarea>${videoLink(e)}
     <h3>Letztes Mal${last?` · ${fmtDate(last.w.start)} (${daysAgo(last.w.start)})`:''}</h3>
     <div class="card">${last?setRows(last.s):'<div class="muted">Noch nie gemacht.</div>'}</div>
     <h3>Heute</h3>
     <div class="card">${today.length?setRows(today,true):'<div class="muted">Noch kein Satz.</div>'}</div>
-    ${stepper('f-w','Gewicht (kg)',pre.weight===''?'':fmtN(pre.weight),2.5)}
-    ${stepper('f-r','Wiederholungen',pre.reps,1)}
-    <button class="btn primary big" data-a="addSet" style="margin-top:16px">Satz ${today.length+1} speichern</button>`;
+    ${restHtml()}
+    ${stepper('f-w',side?'Gewicht pro Seite (kg)':e.unilateral?'Gewicht (kg)':'Gewicht total (kg)',pre.weight===''?'':fmtN(pre.weight),2.5)}
+    ${reps}
+    <button class="btn primary big" data-a="addSet" style="margin-top:16px">Satz ${today.length+1} speichern</button>
+    <button class="btn ghost big" data-a="toOverview" style="margin-top:10px">Zurück zur Übersicht</button>`;
   }
   if(t.type==='edit'){
     const e=t.id?exById(t.id):{name:t.name||'',muscles:t.muscles||[],setting:'',video:''};
     return head(t.id?'Übung bearbeiten':'Neue Übung')+
     `<label>Name</label><input id="f-name" value="${esc(e.name)}" placeholder="z. B. Beinpresse Technogym" autocomplete="off">
     <label>Muskelpartien (mehrere möglich)</label><div class="chips" id="f-muscles">${MUSCLES.map(m=>`<button class="chip ${e.muscles.includes(m)?'on':''}" data-a="toggleMuscle" data-m="${m}">${m}</button>`).join('')}</div>
+    <label>Gewicht eintragen als</label><div class="chips" id="f-wmode">${[['total','Total'],['side','Pro Seite']].map(([v,l])=>`<button class="chip ${(e.weightMode||'total')===v?'on':''}" data-a="pick" data-v="${v}">${l}</button>`).join('')}</div>
+    <label>Seiten</label><div class="chips" id="f-uni">${[['0','Beide zusammen'],['1','Links und rechts einzeln']].map(([v,l])=>`<button class="chip ${(e.unilateral?'1':'0')===v?'on':''}" data-a="pick" data-v="${v}">${l}</button>`).join('')}</div>
     <label>Einstellung an der Maschine</label><textarea id="f-setting" placeholder="z. B. Sitz Stufe 4, Lehne 2">${esc(e.setting)}</textarea>
     <label>Link zur Anleitung (optional)</label><input id="f-video" type="url" value="${esc(e.video)}" placeholder="https://" autocomplete="off">
     <button class="btn primary big" data-a="saveEx" style="margin-top:20px">Speichern</button>
@@ -314,6 +379,11 @@ function sheetHtml(t){
     const list=exercises().filter(e=>e.muscles.includes(t.m)).map(e=>({e,l:lastSession(e.id,null)})).sort((a,b)=>(a.l?a.l.w.start:'').localeCompare(b.l?b.l.w.start:''));
     return head(t.m)+(list.length?`<div class="muted" style="margin-bottom:10px">Am längsten nicht gemacht zuerst</div>`+list.map(x=>exItem(x.e,'log')).join(''):'<div class="empty">Für diese Partie hast du noch keine Übung.</div>')+
     `<button class="btn ghost big" data-a="newEx" data-m="${t.m}" data-then="log" style="margin-top:12px">+ Neue Übung für ${t.m}</button>`;
+  }
+  if(t.type==='note'){
+    const x=db.notes.find(n=>n.id===t.id);
+    return head('Idee bearbeiten')+`<div class="muted">${fmtDate(x.createdAt)}</div><textarea id="note-edit" style="margin-top:8px;min-height:140px">${esc(x.text)}</textarea>
+    <button class="btn primary big" data-a="saveNote" style="margin-top:12px">Speichern</button>`;
   }
   if(t.type==='wk'){
     const w=db.workouts.find(x=>x.id===t.id),s=setsOf(w.id),ids=[...new Set(s.map(x=>x.exerciseId))];
@@ -352,26 +422,35 @@ const A={
   back:()=>closeSheet(),
   exFilter:d=>{st.exFilter=d.m==='Alle'?null:d.m;render()},
   toggleMuscle:(d,el)=>el.classList.toggle('on'),
+  pick:(d,el)=>el.parentElement.querySelectorAll('.chip').forEach(c=>c.classList.toggle('on',c===el)),
+  toOverview:()=>{st.tab='train';closeSheet(st.sheets.length)},
+  restStop:()=>{prefs.restEnd=null;savePrefs();clearRestNotify();render()},
+  notifyOn:async()=>{let p='denied';try{p=await Notification.requestPermission()}catch(e){}prefs.notifyAsked=true;savePrefs();toast(p==='granted'?'Benachrichtigung ist an':'Benachrichtigung nicht erlaubt');scheduleRestNotify();render()},
+  days:d=>{prefs.days=Math.min(90,Math.max(1,prefs.days+parseInt(d.s,10)));savePrefs();render()},
+  editNote:d=>openSheet({type:'note',id:d.id}),
+  saveNote:()=>{const x=db.notes.find(n=>n.id===topSheet().id),text=$('#note-edit').value.trim();if(!text)return toast('Notiz ist leer');x.text=text;x.updatedAt=nowIso();save();toast('Gespeichert');closeSheet()},
   saveEx:()=>{
     const t=topSheet(),name=$('#f-name').value.trim(),muscles=[...document.querySelectorAll('#f-muscles .chip.on')].map(c=>c.dataset.m);
     let video=$('#f-video').value.trim();if(video&&!/^https?:\/\//i.test(video))video='https://'+video;
     if(!name)return toast('Name fehlt');
     if(!muscles.length)return toast('Mindestens eine Muskelpartie wählen');
     if(alive(db.exercises).some(e=>e.name.toLowerCase()===name.toLowerCase()&&e.id!==t.id))return toast('Diese Übung gibt es schon');
-    const setting=$('#f-setting').value.trim();let e;
-    if(t.id){e=exById(t.id);Object.assign(e,{name,muscles,setting,video,updatedAt:nowIso()})}
-    else{e={id:uid(),name,muscles,setting,video,createdAt:nowIso(),updatedAt:nowIso()};db.exercises.push(e)}
+    const setting=$('#f-setting').value.trim(),weightMode=$('#f-wmode .chip.on').dataset.v,unilateral=$('#f-uni .chip.on').dataset.v==='1';let e;
+    if(t.id){e=exById(t.id);Object.assign(e,{name,muscles,setting,video,weightMode,unilateral,updatedAt:nowIso()})}
+    else{e={id:uid(),name,muscles,setting,video,weightMode,unilateral,createdAt:nowIso(),updatedAt:nowIso()};db.exercises.push(e)}
     save();
     if(t.then==='log'){st.q='';replaceTop({type:'log',id:e.id})}else{toast('Gespeichert');closeSheet()}
   },
   delEx:async()=>{const e=exById(topSheet().id);if(!await ask(`«${e.name}» löschen? Der Verlauf bleibt in den Trainings erhalten.`,'Löschen',true))return;e.deleted=true;e.updatedAt=nowIso();save();closeSheet(st.sheets.length)},
   trackToday:d=>{if(!activeWorkout())startWorkout();replaceTop({type:'log',id:d.id})},
-  step:d=>{const i=$('#'+d.f);i.value=fmtN(Math.max(0,num(i.value)+parseFloat(d.s)))},
+  step:d=>{const i=$('#'+d.f);i.value=fmtN(Math.max(0,num(i.value)+parseFloat(d.s)));if(d.f==='f-r')syncR();if(d.f==='f-rr')i.dataset.touched='1'},
   addSet:()=>{
-    const t=topSheet(),weight=num($('#f-w').value),reps=parseInt($('#f-r').value,10);
+    const t=topSheet(),e=exById(t.id),weight=num($('#f-w').value),reps=parseInt($('#f-r').value,10);
     if(!reps||reps<1)return toast('Wiederholungen eingeben');
-    const w=activeWorkout()||startWorkout();
-    db.sets.push({id:uid(),workoutId:w.id,exerciseId:t.id,weight:weight||0,reps,createdAt:nowIso(),updatedAt:nowIso()});
+    const s={id:uid(),workoutId:null,exerciseId:t.id,weight:weight||0,reps,perSide:e.weightMode==='side',createdAt:nowIso(),updatedAt:nowIso()};
+    if(e.unilateral){const r=parseInt($('#f-rr').value,10);if(!r||r<1)return toast('Wiederholungen rechts eingeben');s.repsR=r}
+    const w=activeWorkout()||startWorkout();s.workoutId=w.id;
+    db.sets.push(s);prefs.restEnd=Date.now()+REST;savePrefs();clearRestNotify();scheduleRestNotify();
     save();render();toast('Satz gespeichert');
   },
   delSet:async d=>{if(!await ask('Satz löschen?','Löschen',true))return;const s=db.sets.find(x=>x.id===d.id);s.deleted=true;s.updatedAt=nowIso();save();render()},
@@ -390,12 +469,12 @@ const A={
   toggleNote:d=>{const x=db.notes.find(n=>n.id===d.id);x.done=!x.done;x.updatedAt=nowIso();save();render()},
   delNote:async d=>{if(!await ask('Notiz löschen?','Löschen',true))return;const x=db.notes.find(n=>n.id===d.id);x.deleted=true;x.updatedAt=nowIso();save();render()},
   shareNotes:async()=>{
-    const text='GymLog Ideen:\n'+alive(db.notes).filter(x=>!x.done).sort((a,b)=>a.createdAt.localeCompare(b.createdAt)).map(x=>`- ${x.text} (${fmtDate(x.createdAt)})`).join('\n');
+    const text='Gymbalaia Ideen:\n'+alive(db.notes).filter(x=>!x.done).sort((a,b)=>a.createdAt.localeCompare(b.createdAt)).map(x=>`- ${x.text} (${fmtDate(x.createdAt)})`).join('\n');
     if(navigator.share){try{await navigator.share({text});return}catch(e){if(e.name==='AbortError')return}}
     try{await navigator.clipboard.writeText(text);toast('In die Zwischenablage kopiert')}catch(e){toast('Kopieren nicht möglich')}
   },
   export:async()=>{
-    const name=`gymlog-backup-${new Date().toISOString().slice(0,10)}.json`;
+    const name=`gymbalaia-backup-${new Date().toISOString().slice(0,10)}.json`;
     const file=new File([JSON.stringify({...db,exportedAt:nowIso()})],name,{type:'application/json'});
     if(navigator.canShare&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:name});return}catch(e){if(e.name==='AbortError')return}}
     const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
@@ -414,7 +493,11 @@ document.addEventListener('input',e=>{
   if(id==='q'){st.q=e.target.value;renderResults()}
   else if(id==='exq'){st.exq=e.target.value;renderExList()}
   else if(id==='setting'){const ex=exById(topSheet().id);ex.setting=e.target.value;ex.updatedAt=nowIso();save()}
+  else if(id==='f-r')syncR();
+  else if(id==='f-rr')e.target.dataset.touched='1';
 });
+// Rechts übernimmt den Wert von links, bis rechts von Hand geändert wird
+function syncR(){const r=$('#f-rr');if(r&&!r.dataset.touched)r.value=$('#f-r').value}
 document.addEventListener('change',e=>{
   const id=e.target.id;
   if(id==='statEx'){st.statEx=e.target.value;render()}
@@ -430,7 +513,12 @@ history.replaceState({s:0},'');
 if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js');
 render();
+scheduleRestNotify();
+// Zurück in der App: Pausen-Benachrichtigung wegräumen
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&canNotify())navigator.serviceWorker.ready.then(r=>r.getNotifications({tag:'rest'})).then(ns=>ns.forEach(n=>n.close())).catch(()=>{})});
 setInterval(()=>{const el=$('#timer'),w=activeWorkout();if(el&&w)el.textContent=durStr(w.start)},15000);
+// Pausentimer in Übersicht und Übungsansicht (beide können gleichzeitig im Dokument sein)
+setInterval(()=>{const els=document.querySelectorAll('.rest-t');if(!els.length)return;const l=restLeft();if(l===null)return;els.forEach(el=>{el.textContent=mmss(l);if(!l){const c=el.closest('.rest');if(!c.classList.contains('over')){c.classList.add('over');c.querySelector('.muted').textContent='Pause vorbei'}}})},500);
 </script>
 </body>
 </html>
