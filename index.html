@@ -70,6 +70,28 @@ svg.chart text{fill:#8b93a5;font-size:10px;font-family:inherit}
 .dlg .row{margin-top:20px;justify-content:flex-end}
 .btn.dangerfill{background:#dc2626;color:#fff}
 .rest{margin-top:12px}
+.log textarea#setting{min-height:0;margin-top:8px;padding:8px 10px;font-size:14px}
+.log h3{margin:10px 0 4px}
+.cols2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.card.c{padding:4px 10px;margin:0}
+.card.c .set-row{padding:3px 0;font-size:14px;gap:4px}
+.card.c .set-no{width:16px;font-size:12px}
+.card.c .del{width:26px;height:26px;font-size:14px;border-radius:8px}
+.card.c .muted{padding:4px 0}
+.card.c.today{background:rgba(94,234,212,.10);box-shadow:inset 0 0 0 1px var(--accd)}
+.card.c.today .set-row{border-bottom-color:rgba(94,234,212,.18)}
+.set-no.ok{color:var(--acc);font-weight:700;font-size:14px}
+.steps{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
+.steps label{margin:8px 0 4px;font-size:12px}
+.steps.uni>div:first-child{grid-column:1/-1}
+.steps .stepper{gap:4px}
+.steps .stepper .btn{width:40px;height:46px;font-size:20px}
+.steps .stepper input{font-size:22px;padding:8px 2px}
+.log .rest{margin-top:8px;padding:6px 12px}
+.log .rest .timer{font-size:22px}
+.log .rest .muted{font-size:12px}
+.log .actions{display:flex;gap:8px;margin-top:12px}
+.log .actions .btn{flex:1;padding:15px 8px;font-size:16px}
 .rest.over .timer{color:var(--acc)}
 .chip .n{display:inline-block;min-width:22px;margin-left:8px;padding:0 6px;border-radius:999px;background:var(--card2);color:var(--text);font-weight:700;text-align:center}
 .chip.done .n{background:rgba(0,0,0,.3);color:var(--acc)}
@@ -292,7 +314,13 @@ function viewStats(){
   <div class="card"><div class="muted" id="persist">Daten liegen auf diesem Handy.</div>
   <button class="btn primary big" data-a="export" style="margin-top:12px">Backup exportieren</button>
   <label class="btn ghost big" style="margin-top:10px;color:var(--text);font-size:17px">Backup importieren<input type="file" id="imp" accept=".json,application/json" hidden></label>
-  <div class="muted" style="margin-top:10px">Synchronisierung mit Google Sheet folgt in Schritt 2.</div></div>`;
+  </div>
+  <h3>Google Sheet</h3>
+  <div class="card">${prefs.syncUrl?`<div class="muted">${prefs.lastSync?`Zuletzt synchronisiert: ${fmtDate(prefs.lastSync)} ${new Date(prefs.lastSync).toTimeString().slice(0,5)}`:'Noch nie synchronisiert.'}</div>
+  ${prefs.syncError?`<div style="color:var(--warn);font-size:14px;margin-top:6px">Letzter Versuch fehlgeschlagen: ${esc(prefs.syncError)}</div>`:''}
+  <button class="btn primary big" data-a="syncNow" style="margin-top:12px">Jetzt synchronisieren</button>
+  <button class="btn ghost big" data-a="syncSetup" style="margin-top:10px">Sync-Einstellungen</button>`
+  :`<div class="muted">Deine Daten zusätzlich in einem Google Sheet sichern. Es wird nur ergänzt, nie gelöscht.</div><button class="btn primary big" data-a="syncSetup" style="margin-top:12px">Sync einrichten</button>`}</div>`;
 }
 function viewNotes(){
   const n=alive(db.notes).sort((a,b)=>b.createdAt.localeCompare(a.createdAt)),open=n.filter(x=>!x.done),done=n.filter(x=>x.done);
@@ -335,26 +363,30 @@ function updatePersist(){
 const head=(title,editId)=>`<div class="sheet-head"><button class="icon-btn" data-a="back" aria-label="Zurück">←</button><div class="title">${esc(title)}</div>${editId?`<button class="icon-btn" data-a="editEx" data-id="${editId}" aria-label="Bearbeiten">✎</button>`:''}</div>`;
 const tinyMuscles=ms=>`<div class="chips" style="gap:4px">${ms.map(m=>`<span class="chip tiny done">${m}</span>`).join('')}</div>`;
 const setRows=(s,del)=>s.map((x,i)=>`<div class="set-row"><span class="set-no">${i+1}</span><span class="grow">${x.weight?`<b>${fmtN(x.weight)}</b> kg${perSide(x)?' pro Seite':''} × `:''}<b>${repStr(x)}</b>${x.weight?'':' Wdh.'}</span>${del?`<button class="icon-btn del" data-a="delSet" data-id="${x.id}" aria-label="Satz löschen">×</button>`:''}</div>`).join('');
+// Kurzform für die Übungsansicht: Gewicht × Wdh., einseitig «12L 11R»
+const setRowsC=(s,del)=>s.map((x,i)=>`<div class="set-row">${del?'<span class="set-no ok">✓</span>':`<span class="set-no">${i+1}</span>`}<span class="grow">${x.weight?`<b>${fmtN(x.weight)}</b> × `:''}<b>${x.repsR==null?x.reps:x.reps===x.repsR?x.reps+' je S.':`${x.reps}L ${x.repsR}R`}</b></span>${del?`<button class="icon-btn del" data-a="delSet" data-id="${x.id}" aria-label="Satz löschen">×</button>`:''}</div>`).join('');
 const videoLink=e=>e.video?`<a href="${esc(e.video)}" target="_blank" rel="noopener" style="display:inline-block;margin-top:12px">Anleitung ansehen ↗</a>`:'';
-const stepper=(id,label,val,step)=>`<label>${label}</label><div class="stepper"><button class="btn" data-a="step" data-f="${id}" data-s="-${step}">−</button><input id="${id}" type="number" inputmode="decimal" step="any" min="0" value="${val}"><button class="btn" data-a="step" data-f="${id}" data-s="${step}">+</button></div>`;
+const stepper=(id,label,val,step)=>`<div><label>${label}</label><div class="stepper"><button class="btn" data-a="step" data-f="${id}" data-s="-${step}">−</button><input id="${id}" type="number" inputmode="decimal" step="any" min="0" value="${val}"><button class="btn" data-a="step" data-f="${id}" data-s="${step}">+</button></div></div>`;
 
 function sheetHtml(t){
   if(t.type==='log'){
     const e=exById(t.id),w=activeWorkout(),today=w?setsOf(w.id,e.id):[],last=lastSession(e.id,w&&w.id);
     const pre=(last&&last.s[today.length])||today[today.length-1]||(last&&last.s[last.s.length-1])||{weight:'',reps:''};
     const side=e.weightMode==='side';
-    const reps=e.unilateral?stepper('f-r','Wiederholungen links',pre.reps,1)+stepper('f-rr','Wiederholungen rechts',pre.repsR!=null?pre.repsR:pre.reps,1):stepper('f-r','Wiederholungen',pre.reps,1);
-    return head(e.name,e.id)+tinyMuscles(e.muscles)+
-    `<label>Einstellung an der Maschine</label><textarea id="setting" placeholder="z. B. Sitz Stufe 4, Lehne 2">${esc(e.setting)}</textarea>${videoLink(e)}
-    <h3>Letztes Mal${last?` · ${fmtDate(last.w.start)} (${daysAgo(last.w.start)})`:''}</h3>
-    <div class="card">${last?setRows(last.s):'<div class="muted">Noch nie gemacht.</div>'}</div>
-    <h3>Heute</h3>
-    <div class="card">${today.length?setRows(today,true):'<div class="muted">Noch kein Satz.</div>'}</div>
+    const reps=e.unilateral?stepper('f-r','Wdh. links',pre.reps,1)+stepper('f-rr','Wdh. rechts',pre.repsR!=null?pre.repsR:pre.reps,1):stepper('f-r','Wiederholungen',pre.reps,1);
+    const rows=Math.min(3,Math.max(1,(e.setting||'').split('\n').length));
+    // Kompakt: alles auf einem Handybildschirm, ohne Scrollen
+    return head(e.name,e.id)+`<div class="log">
+    <div class="row" style="gap:8px;flex-wrap:wrap">${tinyMuscles(e.muscles)}${e.video?`<a href="${esc(e.video)}" target="_blank" rel="noopener" style="font-size:13px">Anleitung ↗</a>`:''}</div>
+    <textarea id="setting" rows="${rows}" placeholder="Einstellung an der Maschine, z. B. Sitz 4">${esc(e.setting)}</textarea>
+    <div class="cols2">
+      <div><h3>Letztes Mal${last?` · ${dm(new Date(last.w.start))}`:''}</h3><div class="card c">${last?setRowsC(last.s):'<div class="muted">Noch nie</div>'}</div></div>
+      <div><h3 style="color:var(--acc)">Heute${today.length?` · ${today.length} ✓`:''}</h3><div class="card c${today.length?' today':''}">${today.length?setRowsC(today,true):'<div class="muted">Noch kein Satz</div>'}</div></div>
+    </div>
     ${restHtml()}
-    ${stepper('f-w',side?'Gewicht pro Seite (kg)':e.unilateral?'Gewicht (kg)':'Gewicht total (kg)',pre.weight===''?'':fmtN(pre.weight),2.5)}
-    ${reps}
-    <button class="btn primary big" data-a="addSet" style="margin-top:16px">Satz ${today.length+1} speichern</button>
-    <button class="btn ghost big" data-a="toOverview" style="margin-top:10px">Zurück zur Übersicht</button>`;
+    <div class="steps${e.unilateral?' uni':''}">${stepper('f-w',side?'Gewicht pro Seite (kg)':e.unilateral?'Gewicht (kg)':'Gewicht total (kg)',pre.weight===''?'':fmtN(pre.weight),2.5)}${reps}</div>
+    <div class="actions"><button class="btn ghost" data-a="toOverview">Zur Übersicht</button><button class="btn primary" data-a="addSet" style="flex:2">Satz ${today.length+1} speichern</button></div>
+    </div>`;
   }
   if(t.type==='edit'){
     const e=t.id?exById(t.id):{name:t.name||'',muscles:t.muscles||[],setting:'',video:''};
@@ -379,6 +411,13 @@ function sheetHtml(t){
     const list=exercises().filter(e=>e.muscles.includes(t.m)).map(e=>({e,l:lastSession(e.id,null)})).sort((a,b)=>(a.l?a.l.w.start:'').localeCompare(b.l?b.l.w.start:''));
     return head(t.m)+(list.length?`<div class="muted" style="margin-bottom:10px">Am längsten nicht gemacht zuerst</div>`+list.map(x=>exItem(x.e,'log')).join(''):'<div class="empty">Für diese Partie hast du noch keine Übung.</div>')+
     `<button class="btn ghost big" data-a="newEx" data-m="${t.m}" data-then="log" style="margin-top:12px">+ Neue Übung für ${t.m}</button>`;
+  }
+  if(t.type==='sync'){
+    return head('Sync mit Google Sheet')+`<div class="muted">Die Adresse und den Schlüssel bekommst du beim Einrichten des Sheets. Beides bleibt nur auf diesem Handy gespeichert, nicht im Backup.</div>
+    <label>Web-App-Adresse</label><input id="s-url" type="url" value="${esc(prefs.syncUrl||'')}" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off">
+    <label>Schlüssel</label><input id="s-key" type="password" value="${esc(prefs.syncKey||'')}" autocomplete="off">
+    <button class="btn primary big" data-a="syncSave" style="margin-top:16px">Speichern und synchronisieren</button>
+    ${prefs.syncUrl?'<button class="btn danger big" data-a="syncOff" style="margin-top:10px">Sync ausschalten</button><div class="muted" style="margin-top:8px">Ausschalten löscht nichts, weder auf dem Handy noch im Sheet.</div>':''}`;
   }
   if(t.type==='note'){
     const x=db.notes.find(n=>n.id===t.id);
@@ -412,7 +451,7 @@ function renderSheet(){
 const A={
   tab:d=>{st.tab=d.tab;render();scrollTo(0,0)},
   start:()=>{startWorkout();render()},
-  finish:async()=>{const w=activeWorkout();if(!w)return;if(!await ask('Training beenden?','Beenden'))return;closeWorkout(w,false);st.q='';toast('Training gespeichert');render()},
+  finish:async()=>{const w=activeWorkout();if(!w)return;if(!await ask('Training beenden?','Beenden'))return;closeWorkout(w,false);st.q='';toast('Training gespeichert');render();if(prefs.syncUrl)sync(true)},
   muscle:d=>openSheet({type:'muscle',m:d.m}),
   log:d=>{st.q='';openSheet({type:'log',id:d.id})},
   exDetail:d=>openSheet({type:'detail',id:d.id}),
@@ -428,6 +467,16 @@ const A={
   notifyOn:async()=>{let p='denied';try{p=await Notification.requestPermission()}catch(e){}prefs.notifyAsked=true;savePrefs();toast(p==='granted'?'Benachrichtigung ist an':'Benachrichtigung nicht erlaubt');scheduleRestNotify();render()},
   days:d=>{prefs.days=Math.min(90,Math.max(1,prefs.days+parseInt(d.s,10)));savePrefs();render()},
   editNote:d=>openSheet({type:'note',id:d.id}),
+  syncSetup:()=>openSheet({type:'sync'}),
+  syncNow:()=>sync(false),
+  syncSave:async()=>{
+    const url=$('#s-url').value.trim(),key=$('#s-key').value;
+    if(!/^https:\/\/script\.google\.com\/macros\/s\/[^/]+\/exec$/.test(url))return toast('Adresse muss mit https://script.google.com/macros/s/ beginnen und auf /exec enden');
+    if(!key)return toast('Schlüssel fehlt');
+    prefs.syncUrl=url;prefs.syncKey=key;prefs.syncError=null;savePrefs();
+    closeSheet();await sync(false);
+  },
+  syncOff:async()=>{if(!await ask('Sync ausschalten? Es wird nichts gelöscht.','Ausschalten'))return;prefs.syncUrl=null;prefs.syncKey=null;prefs.lastSync=null;prefs.syncError=null;savePrefs();closeSheet()},
   saveNote:()=>{const x=db.notes.find(n=>n.id===topSheet().id),text=$('#note-edit').value.trim();if(!text)return toast('Notiz ist leer');x.text=text;x.updatedAt=nowIso();save();toast('Gespeichert');closeSheet()},
   saveEx:()=>{
     const t=topSheet(),name=$('#f-name').value.trim(),muscles=[...document.querySelectorAll('#f-muscles .chip.on')].map(c=>c.dataset.m);
@@ -480,6 +529,26 @@ const A={
     const a=document.createElement('a');a.href=URL.createObjectURL(file);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
   }
 };
+// Sync mit dem Google Sheet: schickt alles, das Sheet führt zusammen (nur ergänzen, neuere Fassung gewinnt) und schickt den Gesamtstand zurück
+let syncing=false;
+async function sync(quiet){
+  if(!prefs.syncUrl||!prefs.syncKey){if(!quiet)toast('Sync ist noch nicht eingerichtet');return}
+  if(syncing)return;syncing=true;if(!quiet)toast('Synchronisiere …');
+  try{
+    const r=await fetch(prefs.syncUrl,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({key:prefs.syncKey,data:{exercises:db.exercises,workouts:db.workouts,sets:db.sets,notes:db.notes}})});
+    const j=await r.json();
+    if(!j.ok)throw new Error(j.error||'Unbekannter Fehler');
+    const n=merge(j.data);
+    prefs.lastSync=nowIso();prefs.syncError=null;savePrefs();
+    if(!quiet)toast(n?`Synchronisiert, ${n} Einträge aus dem Sheet übernommen`:'Synchronisiert');
+    if(!st.sheets.length)render();
+  }catch(e){
+    prefs.syncError=navigator.onLine?String(e.message||e):'kein Internet';savePrefs();
+    if(!quiet)toast('Sync fehlgeschlagen: '+prefs.syncError);
+    if(!st.sheets.length&&st.tab==='stats')render();
+  }finally{syncing=false}
+}
+const syncDue=()=>prefs.syncUrl&&navigator.onLine&&(!prefs.lastSync||Date.now()-new Date(prefs.lastSync)>30*60e3);
 function merge(d){
   let n=0;
   ['exercises','workouts','sets'].forEach(k=>{if(!Array.isArray(d[k]))throw new Error('Ungültige Datei')});
@@ -515,7 +584,9 @@ if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.
 render();
 scheduleRestNotify();
 // Zurück in der App: Pausen-Benachrichtigung wegräumen
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&canNotify())navigator.serviceWorker.ready.then(r=>r.getNotifications({tag:'rest'})).then(ns=>ns.forEach(n=>n.close())).catch(()=>{})});
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState!=='visible')return;if(canNotify())navigator.serviceWorker.ready.then(r=>r.getNotifications({tag:'rest'})).then(ns=>ns.forEach(n=>n.close())).catch(()=>{});if(syncDue())sync(true)});
+// Beim Öffnen still synchronisieren (höchstens alle 30 Minuten)
+if(syncDue())sync(true);
 setInterval(()=>{const el=$('#timer'),w=activeWorkout();if(el&&w)el.textContent=durStr(w.start)},15000);
 // Pausentimer in Übersicht und Übungsansicht (beide können gleichzeitig im Dokument sein)
 setInterval(()=>{const els=document.querySelectorAll('.rest-t');if(!els.length)return;const l=restLeft();if(l===null)return;els.forEach(el=>{el.textContent=mmss(l);if(!l){const c=el.closest('.rest');if(!c.classList.contains('over')){c.classList.add('over');c.querySelector('.muted').textContent='Pause vorbei'}}})},500);

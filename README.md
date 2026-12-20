@@ -30,4 +30,4 @@ Private Web-App (PWA) zum Tracken von Gym-Trainings. Läuft offline auf dem Hand
 
 - 05.12.2026: Version 1 (Training frei erfassen, eigene Übungen mit Einstellungen, Checkliste Muskelpartien, Fortschritt, Backup, Ideen, Training nachträglich bearbeiten)
 - 19.12.2026: Version 2, Name Gymbalaia. Gewicht total oder pro Seite, Übungen links/rechts einzeln (`reps` = links, `repsR` = rechts), Pausentimer 90 s mit Benachrichtigung (Versuch), Sätze pro Muskelpartie (Grafik und Checkliste, Tage einstellbar), Ideen bearbeiten, Knopf «Zurück zur Übersicht»
-- Geplant: Synchronisierung mit Google Sheet
+- 20.12.2026: Version 3. Übungsansicht kompakt ohne Scrollen, Sätze von heute mit Haken, Sync mit Google Sheet (Apps Script im Sheet «Gymbalaia Daten», Code im Drive-Ordner als `Gymbalaia_Sync_AppsScript.txt`; nur ergänzen, neuere Fassung gewinnt; Adresse und Schlüssel nur auf dem Handy)
