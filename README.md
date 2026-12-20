@@ -11,7 +11,7 @@ Private Web-App (PWA) zum Tracken von Gym-Trainings. Läuft offline auf dem Hand
 | Arbeitskopien (Quelle) | `C:\Users\manue\Projekte\gym-tracker` und `C:\Users\MYI-IDP5\Projekte\gym-tracker`, vor dem Arbeiten immer `git pull` |
 | GitHub-Repository (massgebliche Version) | https://github.com/mo-1818/gym-tracker |
 | App online (GitHub Pages) | https://mo-1818.github.io/gym-tracker/ |
-| Projektdoku und Zweitkopie | Ordner «Gym Tracker» im privaten Google-Konto (`GymLog_Projektinfo.md`, `01_App`, `02_Backups`, `03_Ideen`) |
+| Projektdoku und Zweitkopie | Ordner «Gymbalaia» im privaten Google-Konto, bis 20.12.2026 «Gym Tracker» (Google Doc «Gymbalaia Projektinfo», `01_App`, `02_Backups`, `03_Ideen`) |
 
 ## Regeln
 
