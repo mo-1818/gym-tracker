@@ -1,0 +1,6 @@
+# Nur App-Dateien ins Repository, keine Daten
+*.json
+gymlog-backup*
+*.csv
+*.xlsx
+.env*
